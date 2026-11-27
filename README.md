@@ -29,7 +29,8 @@ python backtest.py SPY NVDA     # only these
 python backtest.py --offline    # reuse saved data, no download
 ```
 
-Results go to `reports/summary.md` and `reports/trades.csv`.
+Results go to `reports/report.html` (charts, open it in any browser),
+`reports/summary.md` and `reports/trades.csv`.
 Yahoo only gives about 60 days of 5-minute candles. Each run saves them in
 `data/`, so running the backtest every week or two builds a longer history.
 

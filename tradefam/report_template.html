@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TradeFam backtest report</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f9f9f9; color: #191919;
+         font: 15px/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 56px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 0 0 2px; }
+  p { margin: 0; }
+  .sub { color: #666666; font-size: 13px; }
+  .verdict { margin: 16px 0 0; padding: 12px 16px; background: #ffffff;
+             border: 1px solid #e7e7e7; border-left: 4px solid #dc3c3d; border-radius: 6px; }
+  .verdict.good { border-left-color: #008a17; }
+  section { background: #ffffff; border: 1px solid #e7e7e7; border-radius: 8px;
+            padding: 16px; margin-top: 16px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 16px; }
+  .tile { background: #ffffff; border: 1px solid #e7e7e7; border-radius: 8px; padding: 14px 16px; }
+  .tile .name { font-size: 13px; color: #666666; display: flex; align-items: center; gap: 6px; }
+  .tile .hero { font-size: 30px; font-weight: 600; line-height: 1.2; }
+  .tile dl { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; margin: 8px 0 0; font-size: 13px; }
+  .tile dt { color: #666666; } .tile dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  .sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: #666666; margin: 8px 0 4px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .ln { width: 18px; height: 0; border-top: 2px solid; display: inline-block; }
+  .chart { width: 100%; position: relative; }
+  .chart svg { display: block; touch-action: pan-y; }
+  svg text { font: 12px -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #666666; }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px 12px; margin: 12px 0; font-size: 13px; color: #666666; }
+  select { font: inherit; color: #191919; padding: 4px 6px; border: 1px solid #c2c2c2; border-radius: 4px; background: #ffffff; }
+  .scroll { overflow-x: auto; max-height: 420px; overflow-y: auto; border: 1px solid #e7e7e7; border-radius: 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid #e7e7e7; }
+  th { position: sticky; top: 0; background: #f3f3f3; color: #666666; font-weight: 600; }
+  th:nth-child(-n+4), td:nth-child(-n+4) { text-align: left; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: #f3f3f3; }
+  tbody tr.sel { background: #e3effd; }
+  .pos { color: #006c10; font-weight: 600; } .neg { color: #b42324; font-weight: 600; }
+  #tradeTitle { font-weight: 600; margin-top: 12px; }
+  #tradeNote { margin: 2px 0 6px; }
+  #tip { position: fixed; pointer-events: none; display: none; background: #191919; color: #ffffff;
+         font-size: 12px; line-height: 1.45; padding: 6px 9px; border-radius: 5px; z-index: 9; white-space: nowrap; }
+  ul.notes { margin: 8px 0 0; padding-left: 20px; color: #666666; font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>PDL / PML short setup: backtest</h1>
+  <p class="sub" id="meta"></p>
+  <p class="verdict" id="verdict"></p>
+
+  <div class="tiles" id="tiles"></div>
+
+  <section>
+    <h2>Running total, in R</h2>
+    <p class="sub">Cumulative result per entry type. R is the result as a multiple of the amount risked: stop = -1, target = +2.</p>
+    <div class="legend">
+      <span><i class="ln" style="border-color:#257de0"></i>A: retest rejection</span>
+      <span><i class="ln" style="border-color:#f47230"></i>B: breakdown</span>
+    </div>
+    <div class="chart" id="equity"></div>
+  </section>
+
+  <section>
+    <h2>Average R by signal candle</h2>
+    <p class="sub">Which candle triggered the entry. The n under each pair is the trade count for A | B.</p>
+    <div class="legend">
+      <span><i class="sw" style="background:#257de0"></i>A: retest rejection</span>
+      <span><i class="sw" style="background:#f47230"></i>B: breakdown</span>
+    </div>
+    <div class="chart" id="buckets"></div>
+  </section>
+
+  <section>
+    <h2>Every trade</h2>
+    <p class="sub">Tap a row to see that day's 5-minute candles with the levels the rule used.</p>
+    <div id="tradeTitle"></div>
+    <p class="sub" id="tradeNote"></p>
+    <div class="legend">
+      <span><i class="sw" style="background:#ffffff;border:1.5px solid #4a4a4a"></i>up candle</span>
+      <span><i class="sw" style="background:#4a4a4a"></i>down candle</span>
+      <span><i class="ln" style="border-color:#6a4ce2"></i>PDL</span>
+      <span><i class="ln" style="border-color:#257de0"></i>PML</span>
+      <span><i class="ln" style="border-color:#191919;border-top-style:dashed"></i>entry</span>
+      <span><i class="ln" style="border-color:#dc3c3d;border-top-style:dashed"></i>stop</span>
+      <span><i class="ln" style="border-color:#008a17;border-top-style:dashed"></i>target</span>
+    </div>
+    <div class="chart" id="trade"></div>
+    <div class="filters">
+      <label>Entry type <select id="fKind"><option value="">All</option><option value="A">A: retest rejection</option><option value="B">B: breakdown</option></select></label>
+      <label>Result <select id="fRes"><option value="">All</option><option value="win">Winners</option><option value="loss">Losers</option></select></label>
+      <label>Ticker <select id="fTk"><option value="">All</option></select></label>
+      <label>Signal candle <select id="fTime"><option value="">All</option><option value="first">9:30 candle only</option><option value="later">After 9:30</option></select></label>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th>Date</th><th>Ticker</th><th>Type</th><th>Signal</th><th>Entry</th><th>Stop</th><th>Target</th><th>Exit</th><th>Exit time</th><th>Exit by</th><th>R</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>How the test works</h2>
+    <ul class="notes" id="notes"></ul>
+  </section>
+</main>
+<div id="tip"></div>
+
+<script>
+const D = __DATA__;
+const NS = 'http://www.w3.org/2000/svg';
+const C = {A:'#257de0', B:'#f47230', ink:'#191919', ink2:'#666666', grid:'#e7e7e7', axis:'#c2c2c2',
+           pdl:'#6a4ce2', pml:'#257de0', stop:'#dc3c3d', target:'#008a17', candle:'#4a4a4a'};
+const NAME = {A:'A: retest rejection', B:'B: breakdown', All:'A + B combined'};
+const $ = id => document.getElementById(id);
+const fmtR = v => (v > 0 ? '+' : '') + v.toFixed(2) + 'R';
+const cls = v => v > 0 ? 'pos' : v < 0 ? 'neg' : '';
+const hhmm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+const toMin = s => +s.slice(0, 2) * 60 + +s.slice(3, 5);
+
+function el(tag, attrs, parent, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function canvas(host, h) {
+  host.innerHTML = '';
+  const w = Math.max(host.clientWidth, 280);
+  return [el('svg', {width: w, height: h, viewBox: `0 0 ${w} ${h}`, role: 'img'}, host), w];
+}
+function ticks(min, max, n) {
+  const raw = (max - min) / n, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].find(x => x * p >= raw) * p, out = [];
+  for (let v = Math.ceil(min / step - 1e-9) * step; v <= max + 1e-9; v += step) out.push(+v.toFixed(6));
+  return out;
+}
+const tip = $('tip');
+function showTip(html, e) {
+  tip.innerHTML = html; tip.style.display = 'block';
+  const r = tip.getBoundingClientRect();
+  let x = e.clientX + 14, y = e.clientY - r.height - 10;
+  if (x + r.width > innerWidth - 6) x = e.clientX - r.width - 14;
+  if (y < 6) y = e.clientY + 16;
+  tip.style.left = Math.max(6, x) + 'px'; tip.style.top = y + 'px';
+}
+const hideTip = () => { tip.style.display = 'none'; };
+
+/* ---------- header, tiles, notes ---------- */
+(function () {
+  const s = D.stats, all = s.All;
+  $('meta').textContent = `${D.tickers.join(', ')} · ${D.period[0]} to ${D.period[1]} · 5-minute candles · ${all.trades} trades`;
+  const first = D.buckets[0], fn = first.A.n + first.B.n, ft = first.A.total + first.B.total;
+  const v = $('verdict');
+  if (all['total R'] > 0) v.classList.add('good');
+  v.textContent = `Combined result: ${fmtR(all['total R'])} over ${all.trades} trades, ${all['win %']}% winners, ` +
+    `${fmtR(all['avg R'])} per trade. The 9:30 candle produced ${fn} of those trades for ${fmtR(ft)}.`;
+  $('tiles').innerHTML = ['A', 'B', 'All'].map(k => {
+    const x = s[k], sw = k === 'All' ? '' : `<i class="sw" style="background:${C[k]}"></i>`;
+    return `<div class="tile"><div class="name">${sw}${NAME[k]}</div>
+      <div class="hero ${cls(x['avg R'])}">${fmtR(x['avg R'])}</div><div class="sub">average per trade</div>
+      <dl><dt>Trades</dt><dd>${x.trades}</dd><dt>Winners</dt><dd>${x['win %']}%</dd>
+      <dt>Total</dt><dd>${fmtR(x['total R'])}</dd>
+      <dt>Profit factor</dt><dd>${x['profit factor'] == null ? 'n/a' : x['profit factor'].toFixed(2)}</dd>
+      <dt>Worst drawdown</dt><dd>${x['max drawdown R'].toFixed(1)}R</dd></dl></div>`;
+  }).join('');
+  const g = D.settings;
+  $('notes').innerHTML = [
+    `Setup: pre-market low (PML) is below the previous day low (PDL) and the 9:30 open is below PDL.`,
+    `Entry A: a red candle whose high comes within ${g.touch}% of PDL and closes below it. Entry B: the first candle that closes below PML.`,
+    `Signals are taken from ${g.window} New York time, including the 9:30 candle. The short is filled at the open of the next candle.`,
+    `Stop: candle or swing high plus ${g.buffer} x ATR. Target: ${g.target}x the risk. Anything still open is closed at 15:55.`,
+    `If a candle touches both stop and target, the stop is assumed to hit first. Costs: ${g.slip}% of price per side.`,
+    `Data: Yahoo Finance, which only provides about 60 days of 5-minute candles. This is a small sample from one market period.`
+  ].map(t => `<li>${t}</li>`).join('');
+  $('fTk').innerHTML += D.tickers.map(t => `<option>${t}</option>`).join('');
+})();
+
+/* ---------- equity curve ---------- */
+function drawEquity() {
+  const host = $('equity'), [svg, W] = canvas(host, 260), E = D.equity;
+  const wide = W > 560, L = 44, R = wide ? 150 : 74, T = 12, B = 28, H = 260;
+  const t = E.dates.map(d => Date.parse(d)), t0 = t[0], t1 = t[t.length - 1];
+  const vals = E.A.concat(E.B, [0]);
+  const tk = ticks(Math.min(...vals), Math.max(...vals), 5);
+  const lo = Math.min(tk[0], Math.min(...vals)), hi = Math.max(tk[tk.length - 1], Math.max(...vals));
+  const x = v => L + (v - t0) / (t1 - t0 || 1) * (W - L - R), y = v => T + (hi - v) / (hi - lo || 1) * (H - T - B);
+  tk.forEach(v => {
+    el('line', {x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: v === 0 ? C.axis : C.grid}, svg);
+    el('text', {x: L - 6, y: y(v) + 4, 'text-anchor': 'end'}, svg, (v > 0 ? '+' : '') + v);
+  });
+  const n = Math.max(2, Math.floor((W - L - R) / 110));
+  for (let i = 0; i < n; i++) {
+    const j = Math.round(i * (t.length - 1) / (n - 1));
+    el('text', {x: x(t[j]), y: H - 8, 'text-anchor': i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}, svg, E.dates[j].slice(5));
+  }
+  const ends = ['A', 'B'].map(k => {
+    el('path', {d: E[k].map((v, i) => (i ? 'L' : 'M') + x(t[i]).toFixed(1) + ',' + y(v).toFixed(1)).join(''),
+                fill: 'none', stroke: C[k], 'stroke-width': 2, 'stroke-linejoin': 'round'}, svg);
+    const last = E[k][E[k].length - 1];
+    return {k, v: last, y: y(last)};
+  }).sort((a, b) => a.y - b.y);
+  if (ends[1].y - ends[0].y < 16) { const mid = (ends[0].y + ends[1].y) / 2; ends[0].y = mid - 8; ends[1].y = mid + 8; }
+  ends.forEach(e => {
+    el('circle', {cx: x(t1), cy: y(e.v), r: 4, fill: C[e.k], stroke: '#ffffff', 'stroke-width': 2}, svg);
+    el('text', {x: x(t1) + 9, y: e.y + 4, style: 'fill:#191919'}, svg, (wide ? NAME[e.k].split(':')[0] + ' ' : e.k + ' ') + fmtR(e.v));
+  });
+  const cross = el('line', {y1: T, y2: H - B, stroke: C.axis, visibility: 'hidden'}, svg);
+  const dots = ['A', 'B'].map(k => el('circle', {r: 4, fill: C[k], stroke: '#ffffff', 'stroke-width': 2, visibility: 'hidden'}, svg));
+  svg.addEventListener('pointermove', e => {
+    const px = e.clientX - svg.getBoundingClientRect().left;
+    let j = 0; t.forEach((v, i) => { if (Math.abs(x(v) - px) < Math.abs(x(t[j]) - px)) j = i; });
+    cross.setAttribute('x1', x(t[j])); cross.setAttribute('x2', x(t[j])); cross.setAttribute('visibility', 'visible');
+    ['A', 'B'].forEach((k, i) => { dots[i].setAttribute('cx', x(t[j])); dots[i].setAttribute('cy', y(E[k][j])); dots[i].setAttribute('visibility', 'visible'); });
+    showTip(`<b>${E.dates[j]}</b><br>A retest: ${fmtR(E.A[j])}<br>B breakdown: ${fmtR(E.B[j])}`, e);
+  });
+  svg.addEventListener('pointerleave', () => { hideTip(); cross.setAttribute('visibility', 'hidden'); dots.forEach(d => d.setAttribute('visibility', 'hidden')); });
+}
+
+/* ---------- average R by signal candle ---------- */
+function drawBuckets() {
+  const host = $('buckets'), [svg, W] = canvas(host, 270), L = 44, R = 8, T = 22, B = 46, H = 270, narrow = W < 480;
+  const vals = [0]; D.buckets.forEach(b => ['A', 'B'].forEach(k => { if (b[k].avg != null) vals.push(b[k].avg); }));
+  const tk = ticks(Math.min(...vals), Math.max(...vals), 5);
+  const lo = Math.min(tk[0], Math.min(...vals) - 0.25), hi = Math.max(tk[tk.length - 1], Math.max(...vals) + 0.15), y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  tk.forEach(v => {
+    el('line', {x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: v === 0 ? C.axis : C.grid}, svg);
+    el('text', {x: L - 6, y: y(v) + 4, 'text-anchor': 'end'}, svg, (v > 0 ? '+' : '') + v);
+  });
+  const gw = (W - L - R) / D.buckets.length, bw = Math.min(40, gw / (narrow ? 2.5 : 3.2));
+  D.buckets.forEach((b, i) => {
+    const cx = L + gw * (i + 0.5);
+    el('text', {x: cx, y: H - 8, 'text-anchor': 'middle', style: 'fill:#191919'}, svg, narrow ? b.label.replace(' candle', '').replace(' to ', '-') : b.label);
+    el('text', {x: cx, y: H - 26, 'text-anchor': 'middle'}, svg, `n = ${b.A.n} | ${b.B.n}`);
+    ['A', 'B'].forEach((k, j) => {
+      const s = b[k], x0 = cx + (j ? 1 : -bw - 1);
+      if (s.avg == null) return;
+      const y0 = y(0), y1 = y(s.avg), up = y1 < y0 ? 1 : -1, r = Math.min(4, bw / 2, Math.abs(y1 - y0));
+      const p = el('path', {fill: C[k], d: `M${x0},${y0}V${y1 + up * r}Q${x0},${y1} ${x0 + r},${y1}H${x0 + bw - r}Q${x0 + bw},${y1} ${x0 + bw},${y1 + up * r}V${y0}Z`}, svg);
+      el('text', {x: x0 + bw / 2, y: up > 0 ? y1 - 5 : y1 + 14, 'text-anchor': 'middle', style: 'fill:#191919' + (narrow ? ';font-size:11px' : '')}, svg, (s.avg > 0 ? '+' : '') + s.avg.toFixed(2));
+      const hit = el('rect', {x: x0, y: T, width: bw, height: H - T - B, fill: 'transparent'}, svg);
+      hit.addEventListener('pointermove', e => showTip(`<b>${b.label}</b> · ${NAME[k]}<br>${s.n} trades · average ${fmtR(s.avg)}<br>total ${fmtR(s.total)}`, e));
+      hit.addEventListener('pointerleave', hideTip);
+    });
+  });
+}
+
+/* ---------- one trade on candles ---------- */
+let current = null;
+function drawTrade() {
+  const t = current, host = $('trade');
+  if (!t) { host.innerHTML = ''; return; }
+  const sigMin = toMin(t.signal_time), exitMin = toMin(t.exit_time);
+  const endMin = Math.max(exitMin + 60, 12 * 60);
+  const bars = (D.bars[t.ticker + '|' + t.date] || []).filter(b => b[0] <= endMin);
+  $('tradeTitle').innerHTML = `${t.ticker} · ${t.date} · ${NAME[t.kind]} · <span class="${cls(t.R)}">${fmtR(t.R)}</span>`;
+  const why = t.kind === 'A' ? 'tested PDL and closed back below it' : 'closed below the pre-market low';
+  const how = {stop: 'Stopped out', target: 'Target hit', time: 'Closed at end of day'}[t.reason];
+  $('tradeNote').textContent = `The ${t.signal_time} candle ${why}. Short at ${t.entry.toFixed(2)} on the next candle. ${how} at ${t.exit.toFixed(2)} (${t.exit_time}).`;
+  if (!bars.length) { host.innerHTML = '<p class="sub">Candle data for this day is not in the local cache.</p>'; return; }
+
+  const [svg, W] = canvas(host, 400), L = 8, R = 92, T = 12, B = 26, H = 400;
+  const lows = bars.map(b => b[3]), highs = bars.map(b => b[2]);
+  let lo = Math.min(...lows, t.target, t.pml), hi = Math.max(...highs, t.stop, t.pdl);
+  const pad = (hi - lo) * 0.04; lo -= pad; hi += pad;
+  const cw = (W - L - R) / bars.length, x = i => L + (i + 0.5) * cw, y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  const idx = m => { let j = bars.findIndex(b => b[0] >= m); return j < 0 ? bars.length - 1 : j; };
+
+  const openIdx = bars.findIndex(b => b[0] >= 570);
+  if (openIdx > 0) {
+    el('rect', {x: L, y: T, width: openIdx * cw, height: H - T - B, fill: '#f3f3f3'}, svg);
+    el('text', {x: L + 6, y: T + 14}, svg, 'pre-market');
+    el('text', {x: L + openIdx * cw + 6, y: T + 14}, svg, 'regular session');
+  }
+  ticks(lo, hi, 6).forEach(v => el('line', {x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: C.grid}, svg));
+  const every = cw * 12 < 46 ? 120 : 60;
+  bars.forEach((b, i) => { if (b[0] % every === 0) el('text', {x: x(i), y: H - 8, 'text-anchor': i === 0 ? 'start' : 'middle'}, svg, hhmm(b[0])); });
+
+  const body = Math.max(1, Math.min(cw - 2, 9));
+  bars.forEach((b, i) => {
+    const up = b[4] >= b[1], top = y(Math.max(b[1], b[4])), h = Math.max(1, Math.abs(y(b[1]) - y(b[4])));
+    el('line', {x1: x(i), x2: x(i), y1: y(b[2]), y2: y(b[3]), stroke: C.candle}, svg);
+    el('rect', {x: x(i) - body / 2, y: top, width: body, height: h, fill: up ? '#ffffff' : C.candle, stroke: C.candle}, svg);
+  });
+
+  const ei = idx(sigMin + 5), xi = idx(exitMin);
+  const lv = [
+    {n: 'PDL', v: t.pdl, c: C.pdl, x1: L, dash: ''},
+    {n: 'PML', v: t.pml, c: C.pml, x1: L, dash: ''},
+    {n: 'Stop', v: t.stop, c: C.stop, x1: x(ei), dash: '5 4'},
+    {n: 'Entry', v: t.entry, c: C.ink, x1: x(ei), dash: '5 4'},
+    {n: 'Target', v: t.target, c: C.target, x1: x(ei), dash: '5 4'}];
+  lv.forEach(l => { l.y = y(l.v); el('line', {x1: l.x1, x2: W - R, y1: l.y, y2: l.y, stroke: l.c, 'stroke-width': 1.5, 'stroke-dasharray': l.dash}, svg); });
+  lv.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < lv.length; i++) if (lv[i].y - lv[i - 1].y < 14) lv[i].y = lv[i - 1].y + 14;
+  for (let i = lv.length - 1; i >= 0; i--) { const max = H - B - 2 - (lv.length - 1 - i) * 14; if (lv[i].y > max) lv[i].y = max; }
+  lv.forEach(l => {
+    el('rect', {x: W - R + 4, y: l.y - 4, width: 3, height: 8, fill: l.c}, svg);
+    el('text', {x: W - R + 11, y: l.y + 4, style: 'fill:#191919'}, svg, `${l.n} ${l.v.toFixed(2)}`);
+  });
+
+  const ey = y(t.entry);
+  el('path', {d: `M${x(ei) - 7},${ey - 14}h14l-7,11z`, fill: C.ink, stroke: '#ffffff', 'stroke-width': 2}, svg);
+  el('circle', {cx: x(xi), cy: y(t.exit), r: 5.5, fill: t.R > 0 ? C.target : C.stop, stroke: '#ffffff', 'stroke-width': 2}, svg);
+  const lab = el('text', {x: x(xi) + 10, y: y(t.exit) + (t.reason === 'stop' ? -9 : 17), style: 'fill:#191919;font-weight:600;paint-order:stroke;stroke:#ffffff;stroke-width:3px'}, svg, 'exit ' + fmtR(t.R));
+  if (x(xi) + 80 > W - R) { lab.setAttribute('x', x(xi) - 10); lab.setAttribute('text-anchor', 'end'); }
+
+  const cross = el('line', {y1: T, y2: H - B, stroke: C.axis, visibility: 'hidden'}, svg);
+  svg.addEventListener('pointermove', e => {
+    const px = e.clientX - svg.getBoundingClientRect().left;
+    const i = Math.max(0, Math.min(bars.length - 1, Math.floor((px - L) / cw))), b = bars[i];
+    cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.setAttribute('visibility', 'visible');
+    showTip(`<b>${hhmm(b[0])}</b><br>Open ${b[1].toFixed(2)} · High ${b[2].toFixed(2)}<br>Low ${b[3].toFixed(2)} · Close ${b[4].toFixed(2)}`, e);
+  });
+  svg.addEventListener('pointerleave', () => { hideTip(); cross.setAttribute('visibility', 'hidden'); });
+}
+
+/* ---------- trade table ---------- */
+function drawRows() {
+  const k = $('fKind').value, r = $('fRes').value, tk = $('fTk').value, tm = $('fTime').value;
+  const list = D.trades.map((t, i) => [t, i]).filter(([t]) =>
+    (!k || t.kind === k) && (!tk || t.ticker === tk) &&
+    (!r || (r === 'win' ? t.R > 0 : t.R <= 0)) &&
+    (!tm || (tm === 'first' ? t.signal_time === '09:30' : t.signal_time !== '09:30')));
+  $('rows').innerHTML = list.map(([t, i]) =>
+    `<tr data-i="${i}" class="${t === current ? 'sel' : ''}"><td>${t.date}</td><td>${t.ticker}</td><td>${t.kind}</td><td>${t.signal_time}</td>` +
+    `<td>${t.entry.toFixed(2)}</td><td>${t.stop.toFixed(2)}</td><td>${t.target.toFixed(2)}</td><td>${t.exit.toFixed(2)}</td>` +
+    `<td>${t.exit_time}</td><td>${t.reason}</td><td class="${cls(t.R)}">${fmtR(t.R)}</td></tr>`).join('') ||
+    '<tr><td colspan="11" style="text-align:left">No trades match these filters.</td></tr>';
+}
+$('rows').addEventListener('click', e => {
+  const tr = e.target.closest('tr[data-i]'); if (!tr) return;
+  current = D.trades[+tr.dataset.i]; drawRows(); drawTrade();
+  $('tradeTitle').scrollIntoView({behavior: 'smooth', block: 'start'});
+});
+['fKind', 'fRes', 'fTk', 'fTime'].forEach(id => $(id).addEventListener('change', drawRows));
+
+current = D.trades.find(t => t.reason === 'target' && t.signal_time === '09:30') || D.trades.find(t => t.reason === 'target') || D.trades[0];
+function drawAll() { drawEquity(); drawBuckets(); drawTrade(); }
+drawRows(); drawAll();
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawAll, 150); });
+</script>
+</body>
+</html>

@@ -83,7 +83,8 @@ def main():
         "R = result as a multiple of the amount risked. +2 = target hit, -1 = stopped out.", ""])
     (REPORTS / "summary.md").write_text(md)
     print("\n" + md)
-    print(f"Saved: {REPORTS / 'summary.md'} and {REPORTS / 'trades.csv'}")
+    import report
+    print(f"Saved: {REPORTS / 'summary.md'}, {REPORTS / 'trades.csv'} and {report.build()}")
 
 
 if __name__ == "__main__":
