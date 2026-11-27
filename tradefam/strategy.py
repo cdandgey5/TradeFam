@@ -3,8 +3,10 @@
 PDL = previous day's regular-session low.
 PML = today's pre-market low.
 Setup is valid when PML < PDL and the 9:30 open is below PDL.
-  Entry A (retest rejection): red candle whose high reaches PDL and closes below it.
-  Entry B (breakdown):        first candle that closes below PML.
+Entry: the first regular-session candle that closes below PML.
+  kind "retest":    after the pre-market low was made, price came back up to PDL
+                    before breaking PML. This is the rule the scanner alerts on.
+  kind "no_retest": PML broke with no PDL retest first. Backtest reference only.
 """
 from dataclasses import dataclass, asdict
 from datetime import time
@@ -26,7 +28,7 @@ WINDOW_END, FLAT = _t(cfg.ENTRY_WINDOW_END), _t(cfg.FLAT_TIME)
 @dataclass
 class Signal:
     ticker: str
-    kind: str            # "A" or "B"
+    kind: str            # "retest" or "no_retest"
     time: pd.Timestamp   # start of the signal candle
     price: float         # close of the signal candle
     stop: float
@@ -34,6 +36,7 @@ class Signal:
     pdl: float
     pml: float
     atr: float
+    retest_time: str = ""   # HH:MM of the first candle that retested PDL
 
     def as_dict(self):
         return asdict(self)
@@ -71,7 +74,7 @@ def levels(df: pd.DataFrame, day) -> dict | None:
 
 
 def find_signals(df: pd.DataFrame, day, ticker: str) -> list[Signal]:
-    """At most one A and one B signal for the given day. df must be prepare()d."""
+    """At most one signal per day: the first close below PML. df must be prepare()d."""
     lv = levels(df, day)
     if lv is None:
         return []
@@ -79,30 +82,29 @@ def find_signals(df: pd.DataFrame, day, ticker: str) -> list[Signal]:
     if not (pml < pdl and lv["open"] < pdl):
         return []
 
-    rth = df[(df["date"] == day) & df["rth"]]
-    out, found = [], set()
+    today = df[df["date"] == day]
+    rth = today[today["rth"]]
+    pml_time = today.loc[today["pre"], "Low"].idxmin()
+    # candles after the pre-market low (pre-market or regular) that reached PDL
+    after = today[(today.index > pml_time) & (today["pre"] | today["rth"])]
+    touches = after.index[after["High"] >= pdl * (1 - cfg.TOUCH_TOLERANCE_PCT / 100)]
+
     for i, (ts, bar) in enumerate(rth.iterrows()):
-        if ts.time() >= WINDOW_END or len(found) == 2:
+        if ts.time() >= WINDOW_END:
             break
-        atr = bar["atr"]
+        atr, close = bar["atr"], bar["Close"]
+        if close >= pml:
+            continue
         if pd.isna(atr) or atr <= 0:
-            continue
-        close, kind, stop_base = bar["Close"], None, None
-
-        touched = bar["High"] >= pdl * (1 - cfg.TOUCH_TOLERANCE_PCT / 100)
-        if "A" not in found and touched and close < pdl and close < bar["Open"]:
-            kind, stop_base = "A", bar["High"]
-        elif "B" not in found and close < pml:
-            lo = max(0, i - cfg.SWING_LOOKBACK_BARS + 1)
-            kind, stop_base = "B", rth["High"].iloc[lo:i + 1].max()
-        if kind is None:
-            continue
-
-        found.add(kind)
-        stop = max(stop_base + cfg.STOP_BUFFER_ATR * atr, close + cfg.MIN_RISK_ATR * atr)
-        out.append(Signal(ticker, kind, ts, float(close), float(stop),
-                          float(close - cfg.TARGET_R * (stop - close)), pdl, pml, float(atr)))
-    return out
+            break
+        prior = touches[touches < ts]
+        lo = max(0, i - cfg.SWING_LOOKBACK_BARS + 1)
+        stop = max(rth["High"].iloc[lo:i + 1].max() + cfg.STOP_BUFFER_ATR * atr,
+                   close + cfg.MIN_RISK_ATR * atr)
+        return [Signal(ticker, "retest" if len(prior) else "no_retest", ts, float(close),
+                       float(stop), float(close - cfg.TARGET_R * (stop - close)), pdl, pml,
+                       float(atr), prior[0].strftime("%H:%M") if len(prior) else "")]
+    return []
 
 
 def simulate(df: pd.DataFrame, sig: Signal) -> dict | None:
@@ -136,5 +138,5 @@ def simulate(df: pd.DataFrame, sig: Signal) -> dict | None:
             "signal_time": sig.time.strftime("%H:%M"), "entry": round(entry, 2),
             "stop": round(stop, 2), "target": round(target, 2),
             "exit": round(exit_price, 2), "exit_time": exit_time.strftime("%H:%M"),
-            "reason": reason, "pdl": round(sig.pdl, 2), "pml": round(sig.pml, 2),
+            "reason": reason, "retest_time": sig.retest_time, "pdl": round(sig.pdl, 2), "pml": round(sig.pml, 2),
             "R": round((entry - exit_price - cost) / risk, 2)}

@@ -66,10 +66,11 @@ def main():
     tr = tr.sort_values(["date", "signal_time", "ticker"])
     tr.to_csv(REPORTS / "trades.csv", index=False)
 
-    names = {"A": "A - retest rejection", "B": "B - breakdown"}
-    by_kind = {names[k]: stats(g) for k, g in tr.groupby("kind")}
-    by_kind["A + B combined"] = stats(tr)
-    by_ticker = {f"{tk} / {k}": stats(g) for (tk, k), g in tr.groupby(["ticker", "kind"])}
+    names = {"retest": "Your rule: PML break after PDL retest",
+             "no_retest": "Reference: PML break, no retest"}
+    by_kind = {names[k]: stats(tr[tr["kind"] == k]) for k in names if (tr["kind"] == k).any()}
+    by_kind["Both combined"] = stats(tr)
+    by_ticker = {tk: stats(g) for tk, g in tr[tr["kind"] == "retest"].groupby("ticker")}
 
     md = "\n".join([
         "# Backtest summary", "",
@@ -79,7 +80,7 @@ def main():
         f"- Stop buffer {cfg.STOP_BUFFER_ATR} ATR, target {cfg.TARGET_R}R, "
         f"slippage {cfg.SLIPPAGE_PCT}% per side", "",
         "## By entry type", "", table(by_kind), "",
-        "## By ticker and entry type", "", table(by_ticker), "",
+        "## Your rule, by ticker", "", table(by_ticker), "",
         "R = result as a multiple of the amount risked. +2 = target hit, -1 = stopped out.", ""])
     (REPORTS / "summary.md").write_text(md)
     print("\n" + md)

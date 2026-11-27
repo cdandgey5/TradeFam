@@ -59,20 +59,20 @@
 
   <section>
     <h2>Running total, in R</h2>
-    <p class="sub">Cumulative result per entry type. R is the result as a multiple of the amount risked: stop = -1, target = +2.</p>
+    <p class="sub">Cumulative result, with and without the PDL retest. R is the result as a multiple of the amount risked: stop = -1, target = +2.</p>
     <div class="legend">
-      <span><i class="ln" style="border-color:#257de0"></i>A: retest rejection</span>
-      <span><i class="ln" style="border-color:#f47230"></i>B: breakdown</span>
+      <span><i class="ln" style="border-color:#257de0"></i>Your rule: with PDL retest</span>
+      <span><i class="ln" style="border-color:#f47230"></i>Reference: no retest</span>
     </div>
     <div class="chart" id="equity"></div>
   </section>
 
   <section>
     <h2>Average R by signal candle</h2>
-    <p class="sub">Which candle triggered the entry. The n under each pair is the trade count for A | B.</p>
+    <p class="sub">Which candle triggered the entry. The n under each pair is the trade count: with retest | no retest.</p>
     <div class="legend">
-      <span><i class="sw" style="background:#257de0"></i>A: retest rejection</span>
-      <span><i class="sw" style="background:#f47230"></i>B: breakdown</span>
+      <span><i class="sw" style="background:#257de0"></i>Your rule: with PDL retest</span>
+      <span><i class="sw" style="background:#f47230"></i>Reference: no retest</span>
     </div>
     <div class="chart" id="buckets"></div>
   </section>
@@ -93,13 +93,13 @@
     </div>
     <div class="chart" id="trade"></div>
     <div class="filters">
-      <label>Entry type <select id="fKind"><option value="">All</option><option value="A">A: retest rejection</option><option value="B">B: breakdown</option></select></label>
+      <label>PDL retest <select id="fKind"><option value="">All</option><option value="retest">With PDL retest</option><option value="no_retest">No retest</option></select></label>
       <label>Result <select id="fRes"><option value="">All</option><option value="win">Winners</option><option value="loss">Losers</option></select></label>
       <label>Ticker <select id="fTk"><option value="">All</option></select></label>
       <label>Signal candle <select id="fTime"><option value="">All</option><option value="first">9:30 candle only</option><option value="later">After 9:30</option></select></label>
     </div>
     <div class="scroll"><table>
-      <thead><tr><th>Date</th><th>Ticker</th><th>Type</th><th>Signal</th><th>Entry</th><th>Stop</th><th>Target</th><th>Exit</th><th>Exit time</th><th>Exit by</th><th>R</th></tr></thead>
+      <thead><tr><th>Date</th><th>Ticker</th><th>PDL retest</th><th>Signal</th><th>Entry</th><th>Stop</th><th>Target</th><th>Exit</th><th>Exit time</th><th>Exit by</th><th>R</th></tr></thead>
       <tbody id="rows"></tbody>
     </table></div>
   </section>
@@ -114,9 +114,11 @@
 <script>
 const D = __DATA__;
 const NS = 'http://www.w3.org/2000/svg';
-const C = {A:'#257de0', B:'#f47230', ink:'#191919', ink2:'#666666', grid:'#e7e7e7', axis:'#c2c2c2',
+const C = {retest:'#257de0', no_retest:'#f47230', ink:'#191919', ink2:'#666666', grid:'#e7e7e7', axis:'#c2c2c2',
            pdl:'#6a4ce2', pml:'#257de0', stop:'#dc3c3d', target:'#008a17', candle:'#4a4a4a'};
-const NAME = {A:'A: retest rejection', B:'B: breakdown', All:'A + B combined'};
+const KINDS = ['retest', 'no_retest'];
+const NAME = {retest:'Your rule: PML break after PDL retest', no_retest:'Reference: PML break, no retest', All:'Both combined'};
+const SHORT = {retest:'With retest', no_retest:'No retest'};
 const $ = id => document.getElementById(id);
 const fmtR = v => (v > 0 ? '+' : '') + v.toFixed(2) + 'R';
 const cls = v => v > 0 ? 'pos' : v < 0 ? 'neg' : '';
@@ -156,12 +158,12 @@ const hideTip = () => { tip.style.display = 'none'; };
 (function () {
   const s = D.stats, all = s.All;
   $('meta').textContent = `${D.tickers.join(', ')} · ${D.period[0]} to ${D.period[1]} · 5-minute candles · ${all.trades} trades`;
-  const first = D.buckets[0], fn = first.A.n + first.B.n, ft = first.A.total + first.B.total;
+  const mine = s.retest, first = D.buckets[0].retest;
   const v = $('verdict');
-  if (all['total R'] > 0) v.classList.add('good');
-  v.textContent = `Combined result: ${fmtR(all['total R'])} over ${all.trades} trades, ${all['win %']}% winners, ` +
-    `${fmtR(all['avg R'])} per trade. The 9:30 candle produced ${fn} of those trades for ${fmtR(ft)}.`;
-  $('tiles').innerHTML = ['A', 'B', 'All'].map(k => {
+  if (mine['total R'] > 0) v.classList.add('good');
+  v.textContent = `Your rule (short the PML break after a PDL retest): ${fmtR(mine['total R'])} over ${mine.trades} trades, ` +
+    `${mine['win %']}% winners, ${fmtR(mine['avg R'])} per trade. The 9:30 candle produced ${first.n} of those trades for ${fmtR(first.total)}.`;
+  $('tiles').innerHTML = KINDS.concat('All').map(k => {
     const x = s[k], sw = k === 'All' ? '' : `<i class="sw" style="background:${C[k]}"></i>`;
     return `<div class="tile"><div class="name">${sw}${NAME[k]}</div>
       <div class="hero ${cls(x['avg R'])}">${fmtR(x['avg R'])}</div><div class="sub">average per trade</div>
@@ -173,7 +175,8 @@ const hideTip = () => { tip.style.display = 'none'; };
   const g = D.settings;
   $('notes').innerHTML = [
     `Setup: pre-market low (PML) is below the previous day low (PDL) and the 9:30 open is below PDL.`,
-    `Entry A: a red candle whose high comes within ${g.touch}% of PDL and closes below it. Entry B: the first candle that closes below PML.`,
+    `PDL retest: after the pre-market low is made, a candle high comes back within ${g.touch}% of PDL, in pre-market or after the open.`,
+    `Entry: the first candle that closes below PML. With a retest first it is your rule. Without one it is a reference trade, shown only for comparison; the live scanner ignores those.`,
     `Signals are taken from ${g.window} New York time, including the 9:30 candle. The short is filled at the open of the next candle.`,
     `Stop: candle or swing high plus ${g.buffer} x ATR. Target: ${g.target}x the risk. Anything still open is closed at 15:55.`,
     `If a candle touches both stop and target, the stop is assumed to hit first. Costs: ${g.slip}% of price per side.`,
@@ -187,7 +190,7 @@ function drawEquity() {
   const host = $('equity'), [svg, W] = canvas(host, 260), E = D.equity;
   const wide = W > 560, L = 44, R = wide ? 150 : 74, T = 12, B = 28, H = 260;
   const t = E.dates.map(d => Date.parse(d)), t0 = t[0], t1 = t[t.length - 1];
-  const vals = E.A.concat(E.B, [0]);
+  const vals = E.retest.concat(E.no_retest, [0]);
   const tk = ticks(Math.min(...vals), Math.max(...vals), 5);
   const lo = Math.min(tk[0], Math.min(...vals)), hi = Math.max(tk[tk.length - 1], Math.max(...vals));
   const x = v => L + (v - t0) / (t1 - t0 || 1) * (W - L - R), y = v => T + (hi - v) / (hi - lo || 1) * (H - T - B);
@@ -200,7 +203,7 @@ function drawEquity() {
     const j = Math.round(i * (t.length - 1) / (n - 1));
     el('text', {x: x(t[j]), y: H - 8, 'text-anchor': i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}, svg, E.dates[j].slice(5));
   }
-  const ends = ['A', 'B'].map(k => {
+  const ends = KINDS.map(k => {
     el('path', {d: E[k].map((v, i) => (i ? 'L' : 'M') + x(t[i]).toFixed(1) + ',' + y(v).toFixed(1)).join(''),
                 fill: 'none', stroke: C[k], 'stroke-width': 2, 'stroke-linejoin': 'round'}, svg);
     const last = E[k][E[k].length - 1];
@@ -209,16 +212,16 @@ function drawEquity() {
   if (ends[1].y - ends[0].y < 16) { const mid = (ends[0].y + ends[1].y) / 2; ends[0].y = mid - 8; ends[1].y = mid + 8; }
   ends.forEach(e => {
     el('circle', {cx: x(t1), cy: y(e.v), r: 4, fill: C[e.k], stroke: '#ffffff', 'stroke-width': 2}, svg);
-    el('text', {x: x(t1) + 9, y: e.y + 4, style: 'fill:#191919'}, svg, (wide ? NAME[e.k].split(':')[0] + ' ' : e.k + ' ') + fmtR(e.v));
+    el('text', {x: x(t1) + 9, y: e.y + 4, style: 'fill:#191919'}, svg, (wide ? SHORT[e.k] + ' ' : '') + fmtR(e.v));
   });
   const cross = el('line', {y1: T, y2: H - B, stroke: C.axis, visibility: 'hidden'}, svg);
-  const dots = ['A', 'B'].map(k => el('circle', {r: 4, fill: C[k], stroke: '#ffffff', 'stroke-width': 2, visibility: 'hidden'}, svg));
+  const dots = KINDS.map(k => el('circle', {r: 4, fill: C[k], stroke: '#ffffff', 'stroke-width': 2, visibility: 'hidden'}, svg));
   svg.addEventListener('pointermove', e => {
     const px = e.clientX - svg.getBoundingClientRect().left;
     let j = 0; t.forEach((v, i) => { if (Math.abs(x(v) - px) < Math.abs(x(t[j]) - px)) j = i; });
     cross.setAttribute('x1', x(t[j])); cross.setAttribute('x2', x(t[j])); cross.setAttribute('visibility', 'visible');
-    ['A', 'B'].forEach((k, i) => { dots[i].setAttribute('cx', x(t[j])); dots[i].setAttribute('cy', y(E[k][j])); dots[i].setAttribute('visibility', 'visible'); });
-    showTip(`<b>${E.dates[j]}</b><br>A retest: ${fmtR(E.A[j])}<br>B breakdown: ${fmtR(E.B[j])}`, e);
+    KINDS.forEach((k, i) => { dots[i].setAttribute('cx', x(t[j])); dots[i].setAttribute('cy', y(E[k][j])); dots[i].setAttribute('visibility', 'visible'); });
+    showTip(`<b>${E.dates[j]}</b><br>With retest: ${fmtR(E.retest[j])}<br>No retest: ${fmtR(E.no_retest[j])}`, e);
   });
   svg.addEventListener('pointerleave', () => { hideTip(); cross.setAttribute('visibility', 'hidden'); dots.forEach(d => d.setAttribute('visibility', 'hidden')); });
 }
@@ -226,7 +229,7 @@ function drawEquity() {
 /* ---------- average R by signal candle ---------- */
 function drawBuckets() {
   const host = $('buckets'), [svg, W] = canvas(host, 270), L = 44, R = 8, T = 22, B = 46, H = 270, narrow = W < 480;
-  const vals = [0]; D.buckets.forEach(b => ['A', 'B'].forEach(k => { if (b[k].avg != null) vals.push(b[k].avg); }));
+  const vals = [0]; D.buckets.forEach(b => KINDS.forEach(k => { if (b[k].avg != null) vals.push(b[k].avg); }));
   const tk = ticks(Math.min(...vals), Math.max(...vals), 5);
   const lo = Math.min(tk[0], Math.min(...vals) - 0.25), hi = Math.max(tk[tk.length - 1], Math.max(...vals) + 0.15), y = v => T + (hi - v) / (hi - lo) * (H - T - B);
   tk.forEach(v => {
@@ -237,8 +240,8 @@ function drawBuckets() {
   D.buckets.forEach((b, i) => {
     const cx = L + gw * (i + 0.5);
     el('text', {x: cx, y: H - 8, 'text-anchor': 'middle', style: 'fill:#191919'}, svg, narrow ? b.label.replace(' candle', '').replace(' to ', '-') : b.label);
-    el('text', {x: cx, y: H - 26, 'text-anchor': 'middle'}, svg, `n = ${b.A.n} | ${b.B.n}`);
-    ['A', 'B'].forEach((k, j) => {
+    el('text', {x: cx, y: H - 26, 'text-anchor': 'middle'}, svg, `n = ${b.retest.n} | ${b.no_retest.n}`);
+    KINDS.forEach((k, j) => {
       const s = b[k], x0 = cx + (j ? 1 : -bw - 1);
       if (s.avg == null) return;
       const y0 = y(0), y1 = y(s.avg), up = y1 < y0 ? 1 : -1, r = Math.min(4, bw / 2, Math.abs(y1 - y0));
@@ -260,7 +263,7 @@ function drawTrade() {
   const endMin = Math.max(exitMin + 60, 12 * 60);
   const bars = (D.bars[t.ticker + '|' + t.date] || []).filter(b => b[0] <= endMin);
   $('tradeTitle').innerHTML = `${t.ticker} · ${t.date} · ${NAME[t.kind]} · <span class="${cls(t.R)}">${fmtR(t.R)}</span>`;
-  const why = t.kind === 'A' ? 'tested PDL and closed back below it' : 'closed below the pre-market low';
+  const why = t.kind === 'retest' ? `closed below the pre-market low after price retested PDL at ${t.retest_time}` : 'closed below the pre-market low with no PDL retest first';
   const how = {stop: 'Stopped out', target: 'Target hit', time: 'Closed at end of day'}[t.reason];
   $('tradeNote').textContent = `The ${t.signal_time} candle ${why}. Short at ${t.entry.toFixed(2)} on the next candle. ${how} at ${t.exit.toFixed(2)} (${t.exit_time}).`;
   if (!bars.length) { host.innerHTML = '<p class="sub">Candle data for this day is not in the local cache.</p>'; return; }
@@ -305,6 +308,11 @@ function drawTrade() {
     el('text', {x: W - R + 11, y: l.y + 4, style: 'fill:#191919'}, svg, `${l.n} ${l.v.toFixed(2)}`);
   });
 
+  if (t.retest_time) {
+    const ri = idx(toMin(t.retest_time)), ry = Math.max(T + 26, y(bars[ri][2]) - 4);
+    el('path', {d: `M${x(ri)},${ry - 12}l5,5l-5,5l-5,-5z`, fill: C.pdl, stroke: '#ffffff', 'stroke-width': 2}, svg);
+    el('text', {x: x(ri), y: ry - 15, 'text-anchor': 'middle', style: 'fill:#191919;font-weight:600;paint-order:stroke;stroke:#ffffff;stroke-width:3px'}, svg, 'retest');
+  }
   const ey = y(t.entry);
   el('path', {d: `M${x(ei) - 7},${ey - 14}h14l-7,11z`, fill: C.ink, stroke: '#ffffff', 'stroke-width': 2}, svg);
   el('circle', {cx: x(xi), cy: y(t.exit), r: 5.5, fill: t.R > 0 ? C.target : C.stop, stroke: '#ffffff', 'stroke-width': 2}, svg);
@@ -329,7 +337,7 @@ function drawRows() {
     (!r || (r === 'win' ? t.R > 0 : t.R <= 0)) &&
     (!tm || (tm === 'first' ? t.signal_time === '09:30' : t.signal_time !== '09:30')));
   $('rows').innerHTML = list.map(([t, i]) =>
-    `<tr data-i="${i}" class="${t === current ? 'sel' : ''}"><td>${t.date}</td><td>${t.ticker}</td><td>${t.kind}</td><td>${t.signal_time}</td>` +
+    `<tr data-i="${i}" class="${t === current ? 'sel' : ''}"><td>${t.date}</td><td>${t.ticker}</td><td>${SHORT[t.kind]}</td><td>${t.signal_time}</td>` +
     `<td>${t.entry.toFixed(2)}</td><td>${t.stop.toFixed(2)}</td><td>${t.target.toFixed(2)}</td><td>${t.exit.toFixed(2)}</td>` +
     `<td>${t.exit_time}</td><td>${t.reason}</td><td class="${cls(t.R)}">${fmtR(t.R)}</td></tr>`).join('') ||
     '<tr><td colspan="11" style="text-align:left">No trades match these filters.</td></tr>';
@@ -341,7 +349,7 @@ $('rows').addEventListener('click', e => {
 });
 ['fKind', 'fRes', 'fTk', 'fTime'].forEach(id => $(id).addEventListener('change', drawRows));
 
-current = D.trades.find(t => t.reason === 'target' && t.signal_time === '09:30') || D.trades.find(t => t.reason === 'target') || D.trades[0];
+current = D.trades.find(t => t.kind === 'retest' && t.reason === 'target') || D.trades.find(t => t.kind === 'retest') || D.trades[0];
 function drawAll() { drawEquity(); drawBuckets(); drawTrade(); }
 drawRows(); drawAll();
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawAll, 150); });

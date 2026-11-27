@@ -1,7 +1,7 @@
 """Live signal scanner.   Run:  python scanner.py     Stop: Ctrl+C
 
 Checks every ticker shortly after each 5-minute candle closes and prints an
-alert (with a beep) when Entry A or Entry B triggers. It never places orders.
+alert (with a beep) when PML breaks after a PDL retest. It never places orders.
 Signals are also appended to reports/live_signals.csv.
 
 Optional Telegram alerts: set environment variables TELEGRAM_BOT_TOKEN and
@@ -23,7 +23,6 @@ from tradefam import data, strategy
 
 NY = ZoneInfo("America/New_York")
 LOG = Path(__file__).resolve().parent / "reports" / "live_signals.csv"
-NAMES = {"A": "RETEST REJECTION", "B": "BREAKDOWN"}
 
 
 def telegram(text: str):
@@ -41,7 +40,7 @@ def telegram(text: str):
 
 
 def alert(sig: strategy.Signal):
-    text = (f"SHORT {sig.ticker} - {NAMES[sig.kind]} ({sig.kind})\n"
+    text = (f"SHORT {sig.ticker} - PML broken after PDL retest at {sig.retest_time}\n"
             f"  candle {sig.time:%H:%M}  price {sig.price:.2f}\n"
             f"  stop {sig.stop:.2f}  target {sig.target:.2f}\n"
             f"  PDL {sig.pdl:.2f}  PML {sig.pml:.2f}")
@@ -69,6 +68,8 @@ def scan(seen: set):
         raw = raw[raw.index + pd.Timedelta(minutes=5) <= now]  # finished candles only
         df = strategy.prepare(raw)
         for sig in strategy.find_signals(df, now.date(), tk):
+            if sig.kind != "retest":
+                continue
             key = (tk, sig.kind, now.date())
             if key not in seen:
                 seen.add(key)

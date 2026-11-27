@@ -6,9 +6,10 @@ Signal tool for one short setup on 5-minute candles. It alerts; it never places 
 
 - **PDL** = previous day's regular-session low. **PML** = today's pre-market low.
 - Setup is valid when PML is below PDL and the 9:30 open is below PDL.
-- **Entry A (retest rejection):** a red candle whose high reaches PDL (within 0.10%) and closes below it.
-- **Entry B (breakdown):** the first candle that closes below PML.
-- Stop: above the candle/swing high plus 0.25 x ATR. Target: 2x the risk.
+- **PDL retest:** after the pre-market low is made, a candle high comes back within 0.10% of PDL
+  (in pre-market or after the open).
+- **Entry:** short when the first candle after that closes below PML.
+- Stop: above the swing high plus 0.25 x ATR. Target: 2x the risk.
 - Entries 9:30-11:00 New York time only. Open trades close at 15:55.
 
 Every number above lives in `config.py`.

@@ -25,7 +25,7 @@ def _stats(tr):
 
 
 def build():
-    tr = pd.read_csv(REPORTS / "trades.csv", dtype={"signal_time": str, "exit_time": str})
+    tr = pd.read_csv(REPORTS / "trades.csv", dtype={"signal_time": str, "exit_time": str, "retest_time": str})
     tr = tr.sort_values(["date", "signal_time", "ticker"]).reset_index(drop=True)
 
     bars = {}
@@ -43,14 +43,14 @@ def build():
 
     dates = sorted(tr["date"].unique())
     equity = {"dates": dates}
-    for k in ("A", "B"):
+    for k in ("retest", "no_retest"):
         daily = tr[tr["kind"] == k].groupby("date")["R"].sum()
         equity[k] = [round(float(v), 2) for v in daily.reindex(dates, fill_value=0).cumsum()]
 
     buckets = []
     for label, lo, hi in BUCKETS:
         row = {"label": label}
-        for k in ("A", "B"):
+        for k in ("retest", "no_retest"):
             g = tr[(tr["kind"] == k) & (tr["signal_time"] >= lo) & (tr["signal_time"] <= hi)]["R"]
             row[k] = {"n": int(len(g)), "avg": round(float(g.mean()), 2) if len(g) else None,
                       "total": round(float(g.sum()), 1)}
@@ -62,7 +62,8 @@ def build():
         "settings": {"touch": cfg.TOUCH_TOLERANCE_PCT, "buffer": cfg.STOP_BUFFER_ATR,
                      "target": cfg.TARGET_R, "slip": cfg.SLIPPAGE_PCT,
                      "window": f"{cfg.RTH_OPEN} to {cfg.ENTRY_WINDOW_END}"},
-        "stats": {"A": _stats(tr[tr["kind"] == "A"]), "B": _stats(tr[tr["kind"] == "B"]),
+        "stats": {"retest": _stats(tr[tr["kind"] == "retest"]),
+                  "no_retest": _stats(tr[tr["kind"] == "no_retest"]),
                   "All": _stats(tr)},
         "equity": equity, "buckets": buckets,
         "trades": json.loads(tr.to_json(orient="records")), "bars": bars,
